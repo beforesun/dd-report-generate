@@ -52,41 +52,42 @@ fs.mkdirSync(tmpDir, { recursive: true });
 const reportPath = path.join(tmpDir, `report-${date}.txt`);
 
 const items = [];
-const add = (name, ok, detail, extra = {}) => items.push({ name, ok: !!ok, detail, ...extra });
+// level: info|warn|crit
+const add = (name, ok, detail, level = 'info', extra = {}) => items.push({ name, ok: !!ok, level, detail, ...extra });
 
 // 1) OpenClaw status (basic)
 const statusOut = safe(
   () => sh('openclaw', ['status']),
   (err) => `ERROR: ${err}`
 );
-add('platform_status', !statusOut.startsWith('ERROR:'), 'openclaw status collected');
+add('platform_status', !statusOut.startsWith('ERROR:'), !statusOut.startsWith('ERROR:') ? 'openclaw status collected' : statusOut.slice(0, 120), 'warn');
 
 // 2) Cron scheduler status + job inventory
 const cronStatus = safe(
   () => JSON.parse(sh('openclaw', ['cron', 'status'])),
   () => null
 );
-add('cron_scheduler', cronStatus?.enabled === true, cronStatus ? `enabled=${cronStatus.enabled} jobs=${cronStatus.jobs}` : 'cron status unavailable');
+add('cron_scheduler', cronStatus?.enabled === true, cronStatus ? `enabled=${cronStatus.enabled} jobs=${cronStatus.jobs}` : 'cron status unavailable', cronStatus?.enabled === true ? 'info' : 'crit');
 
 const cronList = safe(
   () => JSON.parse(sh('openclaw', ['cron', 'list', '--json', '--timeout', '60000'])),
   () => ({ jobs: [], error: true })
 );
-add('cron_inventory', Array.isArray(cronList.jobs), `jobs=${Array.isArray(cronList.jobs) ? cronList.jobs.length : 0}`);
+add('cron_inventory', Array.isArray(cronList.jobs), `jobs=${Array.isArray(cronList.jobs) ? cronList.jobs.length : 0}`, Array.isArray(cronList.jobs) ? 'info' : 'warn');
 
 // 3) Skills readiness
 const skillsCheck = safe(
   () => sh('openclaw', ['skills', 'check']),
   (err) => `ERROR: ${err}`
 );
-add('skills_check', !skillsCheck.startsWith('ERROR:'), 'openclaw skills check collected');
+add('skills_check', !skillsCheck.startsWith('ERROR:'), !skillsCheck.startsWith('ERROR:') ? 'openclaw skills check collected' : skillsCheck.slice(0, 120), 'warn');
 
 // 4) Workspace git status
 const gitStatus = safe(
   () => sh('git', ['-C', workspace, 'status', '--porcelain']),
   (err) => `ERROR: ${err}`
 );
-add('workspace_git_clean', gitStatus === '', gitStatus === '' ? 'clean' : `dirty (${gitStatus.split(/\r?\n/).filter(Boolean).length} changes)`);
+add('workspace_git_clean', gitStatus === '', gitStatus === '' ? 'clean' : `dirty (${gitStatus.split(/\r?\n/).filter(Boolean).length} changes)`, gitStatus === '' ? 'info' : 'warn');
 
 // 5) Config file permissions (best-effort)
 const ocDir = process.env.OPENCLAW_STATE_DIR || path.join(os.homedir(), '.openclaw');
@@ -104,24 +105,25 @@ function permStr(p) {
 }
 
 const p1 = permStr(openclawJson);
-add('perm_openclaw_json', p1.exists && p1.mode <= 0o600, p1.exists ? `mode=${p1.oct}` : 'missing', { path: openclawJson });
+add('perm_openclaw_json', p1.exists && p1.mode <= 0o600, p1.exists ? `mode=${p1.oct}` : 'missing', p1.exists && p1.mode <= 0o600 ? 'info' : 'crit', { path: openclawJson });
 
 const p2 = permStr(pairedJson);
-add('perm_paired_json', p2.exists && p2.mode <= 0o600, p2.exists ? `mode=${p2.oct}` : 'missing', { path: pairedJson });
+add('perm_paired_json', p2.exists && p2.mode <= 0o600, p2.exists ? `mode=${p2.oct}` : 'missing', p2.exists && p2.mode <= 0o600 ? 'info' : 'crit', { path: pairedJson });
 
-// Overall
-const ok = items.every(i => i.ok);
+// Overall: only CRIT failures make the run fail.
+const ok = items.filter(i => i.level === 'crit').every(i => i.ok);
 
 const summaryLines = [];
 summaryLines.push(`🛡️ OpenClaw 每日安全巡检简报 (${date})`);
 summaryLines.push('');
 let idx = 1;
 for (const it of items) {
-  const mark = it.ok ? '✅' : '⚠️';
-  summaryLines.push(`${idx}. ${it.name}: ${mark} ${it.detail}`);
+  const mark = it.ok ? '✅' : (it.level === 'crit' ? '🟥' : '⚠️');
+  summaryLines.push(`${idx}. ${it.name}: ${mark} (${it.level}) ${it.detail}`);
   idx += 1;
 }
 summaryLines.push('');
+summaryLines.push(`总体结论：${ok ? '正常（无 CRIT）' : '异常（存在 CRIT）'}`);
 summaryLines.push(`📝 详细报告: ${reportPath}`);
 
 fs.writeFileSync(reportPath, summaryLines.join('\n') + '\n');
@@ -142,4 +144,4 @@ const receipt = {
 fs.writeFileSync(receiptPath, JSON.stringify(receipt, null, 2));
 
 console.log(`ok: nightly security audit collected (ok=${ok}) receipt=${receiptPath}`);
-process.exit(ok ? 0 : 1);
+process.exit(ok ? 0 : 2);
