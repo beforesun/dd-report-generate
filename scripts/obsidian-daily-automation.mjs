@@ -171,11 +171,17 @@ function pickTodosFromTid(tidBody, min = 3, max = 5) {
 function upsertMarkerBlock(body, markerId, contentLines) {
   const startTag = `<!-- autoclaw:${markerId}:start -->`;
   const endTag = `<!-- autoclaw:${markerId}:end -->`;
+  const re = new RegExp(`${startTag}[\\s\\S]*?${endTag}\n?`, 'm');
+
+  // If no content to write, remove existing block and return body unchanged otherwise.
+  if (!contentLines || contentLines.length === 0) {
+    return body.replace(re, '').replace(/\n{3,}/g, '\n\n');
+  }
+
   const block = [startTag, ...contentLines, endTag].join('\n');
 
   if (body.includes(startTag) && body.includes(endTag)) {
-    const re = new RegExp(`${startTag}[\\s\\S]*?${endTag}`);
-    return body.replace(re, block);
+    return body.replace(re, block + '\n');
   }
   // Insert at top of section body (after initial blank lines)
   const trimmedLeading = body.replace(/^\n+/, '\n');
@@ -241,11 +247,17 @@ try {
     if (!tip) throw new Error('Today TIP section missing');
 
     let tipBody = tip.body;
-    tipBody = upsertMarkerBlock(tipBody, 'tip_from_yesterday', checkboxes.length ? checkboxes : ['- [ ] （无可提取任务）']);
-    const tMd1 = replaceSectionBody(tMd0, tipHeader, tipBody);
-    fs.writeFileSync(todayPath, tMd1);
 
-    receipt.actions.push({ kind: 'write_tip', path: todayPath, count: checkboxes.length });
+    // Per 大雄: if no extractable todos, do NOT write anything (and remove previous block if present).
+    tipBody = upsertMarkerBlock(tipBody, 'tip_from_yesterday', checkboxes);
+
+    if (checkboxes.length > 0 || tipBody !== tip.body) {
+      const tMd1 = replaceSectionBody(tMd0, tipHeader, tipBody);
+      fs.writeFileSync(todayPath, tMd1);
+      receipt.actions.push({ kind: 'write_tip', path: todayPath, count: checkboxes.length });
+    } else {
+      receipt.actions.push({ kind: 'skip_tip_empty', path: todayPath });
+    }
 
     // 3) Summarize yesterday TID -> yesterday TIL
     const tilHeader = '## 复盘（Today I Learned, TIL）';
