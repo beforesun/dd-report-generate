@@ -86,12 +86,14 @@ const normalized = entryLines.map(l => (l.startsWith('-') ? l : `- ${l}`)).join(
 
 // Ensure we don't accumulate excessive blank lines in TID.
 const beforeRaw = content.slice(0, insertPos);
-const before = beforeRaw.replace(/\n{3,}$/g, '\n\n');
+// At end of TID content, keep at most ONE blank line.
+const before = beforeRaw.replace(/\n{2,}$/g, '\n');
 
-// One blank line before the timestamp header, and a blank line after the bullet list.
-const entry = `\n#### ${time}\n${normalized}\n\n`;
+// Exactly one blank line between consecutive entries.
+const entry = `\n#### ${time}\n${normalized}\n`;
 
-const updated = before + entry + content.slice(insertPos).replace(/^\n+/, '');
+const after = content.slice(insertPos).replace(/^\n+/, '');
+const updated = before + entry + '\n' + after;
 fs.writeFileSync(dailyPath, updated);
 
 console.log(`ok: appended TID entry to ${dailyPath}`);
