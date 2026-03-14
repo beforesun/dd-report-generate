@@ -207,6 +207,17 @@ Think of it like a human reviewing their journal and updating their mental model
 
 The goal: Be helpful without being annoying. Check in a few times a day, do useful background work, but respect quiet time.
 
+## Iron Laws (verification / root cause / hard-gate)
+
+1) **No completion claims without fresh verification evidence**
+- 声称完成前，必须运行验证命令并贴出输出（或把输出写入回执文件）。
+
+2) **No fixes without root cause investigation first**
+- 禁止散弹枪调试；先读错、复现、收证据、形成假设，再做最小修复。
+
+3) **HARD-GATE: even “simple” work needs a tiny design**
+- 开工前给 2–3 个方案 + 推荐理由；设计留底到 `docs/plans/`。
+
 ## Self-Iteration / Immune System (anti-entropy)
 
 Agent 系统会“熵增”：不是一次性崩坏，而是长期微小退化累积。
