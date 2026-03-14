@@ -168,38 +168,53 @@ function pickTodosFromTid(tidBody, min = 3, max = 5) {
   return picked.slice(0, max);
 }
 
-function upsertMarkerBlock(body, markerId, contentLines) {
-  const startTag = `<!-- autoclaw:${markerId}:start -->`;
-  const endTag = `<!-- autoclaw:${markerId}:end -->`;
-  const re = new RegExp(`${startTag}[\\s\\S]*?${endTag}\n?`, 'm');
+function upsertHeadingBlock(body, headingText, contentLines) {
+  // Natural, human-readable idempotence: manage the block under a "### <headingText>" heading.
+  // Implementation: remove ALL existing blocks with that heading, then (optionally) insert one fresh block.
+  const heading = `### ${headingText}`;
+  const esc = heading.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const reAll = new RegExp(`(^|\n)${esc}\n[\\s\\S]*?(?=\n###\s|\n##\s|$)`, 'g');
 
-  // If no content to write, remove existing block and return body unchanged otherwise.
+  // Remove all existing occurrences
+  let cleaned = body.replace(reAll, '\n');
+  cleaned = cleaned.replace(/\n{3,}/g, '\n\n');
+
+  // If no content to write, just return cleaned.
   if (!contentLines || contentLines.length === 0) {
-    return body.replace(re, '').replace(/\n{3,}/g, '\n\n');
+    return cleaned;
   }
 
-  const block = [startTag, ...contentLines, endTag].join('\n');
+  const block = `\n${heading}\n\n${contentLines.join('\n')}\n`;
 
-  if (body.includes(startTag) && body.includes(endTag)) {
-    return body.replace(re, block + '\n');
-  }
-  // Insert at top of section body (after initial blank lines)
-  const trimmedLeading = body.replace(/^\n+/, '\n');
-  return `\n${block}\n\n` + trimmedLeading.replace(/^\n/, '');
+  // Insert near top of section body (after initial blank lines)
+  const trimmedLeading = cleaned.replace(/^\n+/, '\n');
+  return block + '\n' + trimmedLeading.replace(/^\n/, '');
 }
 
-function summarizeTidDeterministic(tidBody, todosForTomorrow) {
+function summarizeTidPsychStyle(tidBody) {
+  // No LLM: generate a warm, psychologist-like reflection with light structure.
   const lines = tidBody.split(/\r?\n/);
   const bulletsAll = normalizeBullets(lines.filter(l => /^\s*[-*]\s+/.test(l)));
   const bullets = bulletsAll.filter(b => !isGenericNoise(b));
-  const count = bullets.length;
-  const highlights = bullets.slice(-3);
+
+  const themes = bullets.slice(0, 6);
+  const mention = themes.length ? `今天你主要在忙：${themes.slice(0, 3).join('；')}。` : '今天的记录不多，但能看出你仍在推进事情。';
 
   const out = [];
-  out.push('- **完成条目数**：' + count);
-  if (highlights.length) out.push('- **关键进展**：' + highlights.join('；'));
-  if (todosForTomorrow?.length) out.push('- **明日优先**：' + todosForTomorrow.slice(0, 3).join('；'));
-  if (out.length === 1) out.push('- **复盘**：今天记录较少，先保持节奏。');
+  out.push(`${mention}`);
+  out.push('');
+  out.push('从“工作 / 生活 / 思想动态”三个角度，我帮你把这一天轻轻收一收：');
+  out.push('');
+
+  // Work
+  out.push('- **工作**：你在推进具体问题的排查与落地，属于“做中学”的节奏。哪怕还没完全搞定，也是在缩小不确定性。');
+  // Life
+  out.push('- **生活**：如果今天被琐事和系统配置牵着走，记得给自己留一点休息缝隙——恢复力也是生产力。');
+  // Mind
+  out.push('- **思想动态**：你在“想把系统训好”这件事上投入了耐心与掌控感，这很重要；别用结果否定过程。');
+  out.push('');
+  out.push('最后一句鼓励：今天不是白忙——你是在把一件复杂事变得可控。明天只要再推进一小步，就会更顺。');
+
   return out;
 }
 
@@ -248,14 +263,22 @@ try {
 
     let tipBody = tip.body;
 
-    // Per 大雄: if no extractable todos, do NOT write anything (and remove previous block if present).
-    tipBody = upsertMarkerBlock(tipBody, 'tip_from_yesterday', checkboxes);
+    // Clean legacy HTML marker blocks from older versions.
+    tipBody = tipBody
+      .replace(/<!--\s*autoclaw:tip_from_yesterday:start\s*-->\s*\n?/g, '')
+      .replace(/<!--\s*autoclaw:tip_from_yesterday:end\s*-->\s*\n?/g, '')
+      .replace(/<!--\s*autoclaw:[^>]*?-->\s*\n?/g, '');
 
-    if (checkboxes.length > 0 || tipBody !== tip.body) {
-      const tMd1 = replaceSectionBody(tMd0, tipHeader, tipBody);
+    // Per 大雄: if no extractable todos, do NOT write anything.
+    // No HTML marker blocks; use a natural heading block for idempotence.
+    const nextTipBody = upsertHeadingBlock(tipBody, '昨日提取（待办）', checkboxes);
+
+    if (checkboxes.length > 0 && nextTipBody !== tip.body) {
+      const tMd1 = replaceSectionBody(tMd0, tipHeader, nextTipBody);
       fs.writeFileSync(todayPath, tMd1);
       receipt.actions.push({ kind: 'write_tip', path: todayPath, count: checkboxes.length });
     } else {
+      // If 0 items, leave TIP untouched (and don't create/remove any block).
       receipt.actions.push({ kind: 'skip_tip_empty', path: todayPath });
     }
 
@@ -265,12 +288,21 @@ try {
     if (!til) throw new Error('Yesterday TIL section missing');
 
     let tilBody = til.body;
-    const tilLines = summarizeTidDeterministic(tid.body, todos);
-    tilBody = upsertMarkerBlock(tilBody, 'til_summary', tilLines);
+
+    // Remove any legacy HTML marker blocks from earlier versions
+    tilBody = tilBody.replace(/<!--\s*autoclaw:[^>]*?-->\s*\n?/g, '');
+    // Remove legacy mechanical summary bullets from v0/v1
+    tilBody = tilBody
+      .replace(/^\s*-\s*\*\*(完成条目数|关键进展|明日优先)\*\*：.*\n?/gm, '')
+      .replace(/\n{3,}/g, '\n\n');
+
+    const tilLines = summarizeTidPsychStyle(tid.body);
+    tilBody = upsertHeadingBlock(tilBody, 'AI复盘', tilLines);
+
     const yMd1 = replaceSectionBody(yMd, tilHeader, tilBody);
     fs.writeFileSync(yPath, yMd1);
 
-    receipt.actions.push({ kind: 'write_til', path: yPath, bullets: tilLines.length });
+    receipt.actions.push({ kind: 'write_til', path: yPath, lines: tilLines.length });
   } else {
     receipt.actions.push({ kind: 'yesterday_missing', path: yPath });
   }
