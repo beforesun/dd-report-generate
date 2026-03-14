@@ -137,18 +137,20 @@ function isGenericNoise(item) {
   );
 }
 
-function pickTodosFromTid(tidBody, min=3, max=5) {
+function pickTodosFromTid(tidBody, min = 3, max = 5) {
   const lines = tidBody.split(/\r?\n/);
-  const bulletsAll = normalizeBullets(lines.filter(l => /^\s*[-*]\s+/.test(l)));
-  // Drop generic parent bullets like "完成工作"; keep the more specific sub-bullets.
-  const bullets = bulletsAll.filter(b => !isGenericNoise(b));
+
+  // Preference A (大雄): only extract *indented sub-bullets* (more concrete actions).
+  // Matches lines like "\t- xxx" or "    - xxx".
+  const subBulletLines = lines.filter(l => /^\s{2,}[-*]\s+/.test(l) || /^\t+[-*]\s+/.test(l));
+  const subBulletsAll = normalizeBullets(subBulletLines);
+  const subBullets = subBulletsAll.filter(b => !isGenericNoise(b));
 
   // Prefer lines that look like unfinished/next actions
   const signal = /(未完成|待办|待\b|下一步|明天|follow\s*up|跟进|需要|TODO|todo)/i;
-  const preferred = bullets.filter(b => signal.test(b));
-  const pool = preferred.length ? preferred : bullets;
+  const preferred = subBullets.filter(b => signal.test(b));
+  const pool = preferred.length ? preferred : subBullets;
 
-  // Take from the end (most recent) and keep unique order
   const seen = new Set();
   const picked = [];
   for (let i = pool.length - 1; i >= 0; i--) {
@@ -161,19 +163,9 @@ function pickTodosFromTid(tidBody, min=3, max=5) {
   }
   picked.reverse();
 
-  // If we still have less than min, top up from remaining bullets
-  if (picked.length < min && bullets.length > 0) {
-    for (let i = bullets.length - 1; i >= 0; i--) {
-      const item = bullets[i].replace(/^\[(x| )\]\s*/i, '').trim();
-      if (!item) continue;
-      if (seen.has(item)) continue;
-      seen.add(item);
-      picked.unshift(item);
-      if (picked.length >= min) break;
-    }
-  }
-
-  return picked.slice(-max);
+  // If insufficient sub-bullets, don't invent; keep what we have.
+  // (We will still write a placeholder if none were found.)
+  return picked.slice(0, max);
 }
 
 function upsertMarkerBlock(body, markerId, contentLines) {
