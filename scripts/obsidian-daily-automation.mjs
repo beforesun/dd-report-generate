@@ -191,30 +191,16 @@ function upsertHeadingBlock(body, headingText, contentLines) {
   return block + '\n' + trimmedLeading.replace(/^\n/, '');
 }
 
-function summarizeTidPsychStyle(tidBody) {
-  // No LLM: generate a warm, psychologist-like reflection with light structure.
-  const lines = tidBody.split(/\r?\n/);
-  const bulletsAll = normalizeBullets(lines.filter(l => /^\s*[-*]\s+/.test(l)));
-  const bullets = bulletsAll.filter(b => !isGenericNoise(b));
-
-  const themes = bullets.slice(0, 6);
-  const mention = themes.length ? `今天你主要在忙：${themes.slice(0, 3).join('；')}。` : '今天的记录不多，但能看出你仍在推进事情。';
-
+function summarizeTidPsychStyle(_tidBody) {
+  // Short, warm reflection. Do NOT copy or quote the user's raw log content.
   const out = [];
-  out.push(`${mention}`);
+  out.push('从“工作 / 生活 / 思想动态”三个角度，给你一个简短收口：');
   out.push('');
-  out.push('从“工作 / 生活 / 思想动态”三个角度，我帮你把这一天轻轻收一收：');
+  out.push('- **工作**：你在把问题拆小并持续推进，这种“做中学”的节奏，会让复杂事逐步变得可控。');
+  out.push('- **生活**：给自己留一点恢复的空间（吃饭、走动、休息），它会直接反哺效率。');
+  out.push('- **思想动态**：你在主动建立秩序与掌控感；别苛责自己，稳定推进就已经很强。');
   out.push('');
-
-  // Work
-  out.push('- **工作**：你在推进具体问题的排查与落地，属于“做中学”的节奏。哪怕还没完全搞定，也是在缩小不确定性。');
-  // Life
-  out.push('- **生活**：如果今天被琐事和系统配置牵着走，记得给自己留一点休息缝隙——恢复力也是生产力。');
-  // Mind
-  out.push('- **思想动态**：你在“想把系统训好”这件事上投入了耐心与掌控感，这很重要；别用结果否定过程。');
-  out.push('');
-  out.push('最后一句鼓励：今天不是白忙——你是在把一件复杂事变得可控。明天只要再推进一小步，就会更顺。');
-
+  out.push('一句鼓励：今天的投入不是白费，明天只要再前进一小步就够。');
   return out;
 }
 
