@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "generatedAt": "2026-03-14T01:01:53.780Z",
+  "cronStatus": {
+    "enabled": true,
+    "storePath": "/Users/beforesun/.openclaw/cron/jobs.json",
+    "jobs": 1,
+    "nextWakeAtMs": 1773556200000
+  },
+  "jobCount": 1,
+  "jobs": [
+    {
+      "id": "e7a9446d-ed2b-40d0-9d2a-5bce251a08fb",
+      "name": "Weekly review reminder (Sunday 14:30)",
+      "enabled": true,
+      "schedule": {
+        "kind": "cron",
+        "expr": "30 14 * * 0",
+        "tz": "Asia/Shanghai"
+      },
+      "sessionTarget": "main",
+      "nextRunAtMs": 1773556200000,
+      "runsSupported": true,
+      "consecutiveFailures": null,
+      "successRateLast10": null
+    }
+  ],
+  "issues": [],
+  "needs_iteration": false
+}
